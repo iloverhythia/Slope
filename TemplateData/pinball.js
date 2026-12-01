@@ -25,6 +25,19 @@
  *   Main game  Gem lights, XP lights, Golden flippers: more gems, XP and ball
  *              XP everywhere in the game
  *
+ * Machines (bought with tickets, picked between games; each keeps its own
+ * best, and pays more tickets for its points):
+ *
+ *   Neon Classic   the table above, in your track colour
+ *   Galaxy         four bumpers in a diamond, four lanes; Star power: a lane
+ *                  set makes the bumpers score x5 for 10 s
+ *   Volcano        a ring of five small bumpers (x1.5); Eruption: every 25
+ *                  bumper hits, another ball and 10K points
+ *   Retro Arcade   two giant bumpers, five lanes (x2), four drop targets;
+ *                  Prize counter: lane sets and target banks print tickets
+ *   Crystal Caves  two saucers (jackpots x1.5); Twin jackpot: both within
+ *                  10 s is five jackpots at once
+ *
  * Expansion (bought once each): an Upper flipper (a third flipper on the
  * left, mid-table, on the left keys), the Neon ramp (a shot up its entrance
  * on the right rides over the top of the table and drops onto the left
@@ -123,6 +136,7 @@
   // Another tab or an account sign-in can bring another state.
   profile.onChange(function (p) {
     if (JSON.stringify(p.pinball) !== JSON.stringify(pb)) pb = p.pinball;
+    if (MACHINES && chosen() !== M && (!g || g.over)) { buildTable(pb.table); g = null; }   // (it runs once before the machines are set up, too)
     ballKey = "";   // the skin or its level may have changed
     if (shown()) render();
   });
@@ -160,8 +174,6 @@
   wall(396, 203, 396, 720);   // the lane's outer wall
   wall(366, 240, 396, 205, 3, { gate: true });   // one way: out of the lane only
   wall(66, 250, 66, 380);     // the left orbit
-  var POSTS = [128, 172, 216, 260];
-  POSTS.forEach(function (x) { wall(x, 72, x, 104, 4); });
 
   // Slingshots: the face toward the playfield kicks.
   var slings = [];
@@ -178,11 +190,58 @@
   sling([50, 440], [50, 512], [96, 548]);
   sling(mirror([50, 440]), mirror([50, 512]), mirror([96, 548]));
 
-  var targets = [330, 365, 400].map(function (y) { return wall(356, y - 13, 356, y + 13, 4, { target: true, up: true }); });
-  var bumpers = [[140, 200], [236, 200], [188, 268]].map(function (p) { return { x: p[0], y: p[1], r: 22, flash: 0, fired: -1 }; });
-  var LANES = [150, 194, 238], LANE_Y = 88;
   var SPINNER = { x1: 10, x2: 66, y: 300 };
-  var SAUCER = { x: 88, y: 140 };
+  var SHARED = walls.length;   // the walls every machine has; each machine adds its own after these
+
+  // --- The machines ---------------------------------------------------------------------
+  // Every machine shares the frame above (the arch, the sides, the slingshots,
+  // the flippers, the plunger, the spinner) and the expansion pieces; its
+  // upper playfield is its own: pop bumpers [x, y, r], the posts between its
+  // top lanes, its drop targets (on the right wall), its saucers, its look
+  // and a twist. The upper playfield stays clear of the posts' tops by the
+  // arch (the plunger shot rolls along it) and of the expansion (y 330-430),
+  // and leaves no gap a ball could just fit in. mult: points for one kind
+  // of hit; tickets: tickets for points on this machine.
+  var MACHINES = [
+    { id: "classic", name: "Neon Classic", price: 0, color: "", bg: "dots", tickets: 1, words: ["NEON", "PINBALL"],
+      text: "The original: three pop bumpers, three top lanes and a saucer, in your track colour.",
+      bumpers: [[140, 200, 22], [236, 200, 22], [188, 268, 22]], posts: [128, 172, 216, 260], targets: [330, 365, 400], saucers: [[88, 140]], mult: {} },
+    { id: "galaxy", name: "Galaxy", price: 1500, color: "#5b8cff", bg: "stars", tickets: 1.1, words: ["GALAXY", "PINBALL"], twist: "star",
+      text: "Four bumpers in a diamond, four lanes, the saucer on the right. Star power: finish the lanes and the bumpers score x5 for 10 s.",
+      bumpers: [[188, 158, 20], [126, 220, 20], [250, 220, 20], [188, 282, 20]], posts: [124, 164, 204, 244, 284], targets: [330, 365, 400], saucers: [[276, 148]], mult: {} },
+    { id: "volcano", name: "Volcano", price: 4000, color: "#ff6a2b", bg: "lava", tickets: 1.2, words: ["VOLCANO", "PINBALL"], twist: "erupt",
+      text: "A ring of five small bumpers worth x1.5. Eruption: every 25 bumper hits sends out another ball and 10K points.",
+      bumpers: [[188, 152, 18], [243, 192, 18], [222, 257, 18], [154, 257, 18], [133, 192, 18]], posts: [128, 172, 216, 260], targets: [330, 365, 400], saucers: [[88, 140]],
+      mult: { bumper: 1.5 } },
+    { id: "arcade", name: "Retro Arcade", price: 10000, color: "#00e5ff", bg: "grid", tickets: 1.3, words: ["RETRO", "ARCADE"], twist: "tickets",
+      text: "Two giant bumpers, five lanes worth double and four drop targets. Prize counter: every lane set and target bank prints 10 tickets.",
+      bumpers: [[140, 210, 30], [236, 210, 30]], posts: [121, 154, 187, 220, 253, 286], targets: [300, 334, 368, 402], saucers: [[88, 140]],
+      mult: { lane: 2, laneset: 2, target: 1.5, bank: 1.5 } },
+    { id: "crystal", name: "Crystal Caves", price: 25000, color: "#c08cff", bg: "crystal", tickets: 1.5, words: ["CRYSTAL", "CAVES"], twist: "twin",
+      text: "Two saucers, jackpots worth x1.5. Twin jackpot: catch both saucers within 10 s for five jackpots at once.",
+      bumpers: [[188, 170, 20], [140, 240, 20], [236, 240, 20]], posts: [124, 164, 204, 244, 284], targets: [330, 365, 400], saucers: [[88, 140], [276, 148]],
+      mult: { saucer: 1.5 } }
+  ];
+  function machine(id) { for (var i = 0; i < MACHINES.length; i++) if (MACHINES[i].id === id) return MACHINES[i]; return MACHINES[0]; }
+  function owns(m) { return !m.price || pb.owned.indexOf(m.id) >= 0; }
+
+  var M = MACHINES[0], POSTS = [], LANES = [], LANE_Y = 88, targets = [], bumpers = [], SAUCERS = [];
+  // Puts a machine's upper playfield on the table.
+  function chosen() { var m = machine(pb.table); return owns(m) ? m : MACHINES[0]; }
+  function buildTable(id) {
+    M = machine(id);
+    if (!owns(M)) M = MACHINES[0];
+    walls.length = SHARED;
+    POSTS = M.posts;
+    POSTS.forEach(function (x) { wall(x, 72, x, 104, 4); });
+    LANES = POSTS.slice(1).map(function (x, i) { return (x + POSTS[i]) / 2; });
+    targets = M.targets.map(function (y) { return wall(356, y - 13, 356, y + 13, 4, { target: true, up: true }); });
+    bumpers = M.bumpers.map(function (p) { return { x: p[0], y: p[1], r: p[2], flash: 0, fired: -1 }; });
+    SAUCERS = M.saucers.map(function (p) { return { x: p[0], y: p[1] }; });
+    staticKey = "";
+  }
+  function noLanes() { return LANES.map(function () { return false; }); }
+  buildTable(pb.table);
 
   var flippers = [
     { x: 114, y: 630, len: FLIP_LEN, side: "left", rest: FLIP_REST, up: FLIP_UP, a: FLIP_REST, w: 0, held: false },
@@ -252,7 +311,7 @@
   var spin = { angle: 0, speed: 0 };
 
   function newBall(auto) {
-    return { x: LANE_X, y: PLUNGER_Y - R, vx: 0, vy: 0, rot: 0, ready: true, inLane: true, hold: 0, cool: 0, still: 0, auto: auto ? 0.7 : 0, roll: [false, false, false], extra: !!auto,
+    return { x: LANE_X, y: PLUNGER_Y - R, vx: 0, vy: 0, rot: 0, ready: true, inLane: true, hold: 0, saucer: 0, cool: 0, still: 0, auto: auto ? 0.7 : 0, roll: noLanes(), extra: !!auto,
       ramp: -1, onOrb: false };
   }
 
@@ -286,7 +345,7 @@
   }
 
   function start() {
-    g = { score: 0, ball: 1, pf: 1, lanes: [false, false, false], laneFlash: 0, balls: [newBall(false)], queue: 0, time: 0, saveUntil: 0,
+    g = { score: 0, ball: 1, pf: 1, lanes: noLanes(), laneFlash: 0, table: M.id, star: 0, erupt: 0, caught: SAUCERS.map(function () { return -99; }), balls: [newBall(false)], queue: 0, time: 0, saveUntil: 0,
       chain: 0, lastHit: -9, over: false, paused: false, gems: 0, texts: [], jackpots: 0, msg: "", msgT: 0, bankDown: 0, magnetT: 0, nudges: 0, escapes: 0, hits: {},
       extraBalls: 0, spins: 0, lanesDone: 0, banks: 0, ramps: 0, rampChain: 0, lastRamp: -9, mysteries: 0, mysteryLit: false, double: 0, frenzy: 0, frenzyDone: false,
       missions: [], starsWon: 0, missionTickets: 0, bonusTickets: 0 };
@@ -307,7 +366,7 @@
     if (g.time - g.lastHit < 1.2) g.chain = Math.min(20, g.chain + 1); else g.chain = 0;
     g.lastHit = g.time;
     var n = Math.round(base * g.pf * (1 + 0.25 * up("mult")) * (1 + 0.005 * up("combo") * g.chain) * starMult() *
-      (g.double > 0 ? 2 : 1) * (g.frenzy > 0 ? 3 : 1));
+      (g.double > 0 ? 2 : 1) * (g.frenzy > 0 ? 3 : 1) * (M.mult[what] || 1));
     g.score += n;
     if (x !== undefined) floatText(abbr(n), x, y, gold || g.frenzy > 0);
     if (what) checkMissions();
@@ -323,7 +382,14 @@
 
   function hitBumper(bm) {
     bm.flash = 1;
-    points(bumperPoints(up("bumper")), bm.x, bm.y - 30, false, "bumper");
+    points(bumperPoints(up("bumper")) * (g.star > 0 ? 5 : 1), bm.x, bm.y - 30, g.star > 0, "bumper");
+    // Volcano: every 25 bumper hits erupts.
+    if (M.twist === "erupt" && ++g.erupt >= 25) {
+      g.erupt = 0;
+      points(10000, MID, 120, true, "eruption");
+      if (g.balls.length + g.queue < 4) g.queue++;
+      flash("ERUPTION!", 2);
+    }
     if (up("gemdrop") && Math.random() < 0.01 * up("gemdrop")) {
       var worth = window.SlopeGems ? window.SlopeGems.worth(0) : 1;
       var got = profile.addGems(worth * 3);
@@ -339,6 +405,7 @@
       lightOrb();
       points(targetPoints(up("targets")) * 10, 300, 370, true, "bank");
       flash("Target bank!");
+      prizeTickets(300, 390);
       g.bankDown = 1.5;
     }
   }
@@ -353,7 +420,15 @@
       points(5000, MID, 140, true, "laneset");
       if (g.pf < pfMax()) { g.pf++; flash("Playfield x" + g.pf + "!"); } else flash("Lanes complete!");
       g.laneFlash = 1.2;
+      prizeTickets(MID, 160);
+      if (M.twist === "star") { g.star = 10; flash("STAR POWER! Bumpers x5", 2); }
     }
+  }
+  // Retro Arcade's prize counter: tickets straight away.
+  function prizeTickets(x, y) {
+    if (M.twist !== "tickets") return;
+    g.bonusTickets += 10;
+    floatText("+10 tickets", x, y, true);
   }
 
   function lightOrb() { if (up("mystery") && !g.mysteryLit) { g.mysteryLit = true; floatText("Mystery lit!", ORB.x, ORB.y + 28, true); } }
@@ -387,12 +462,21 @@
     if (g.rampChain > 1) flash("Ramp combo x" + g.rampChain + "!");
   }
 
-  function catchSaucer(b) {
+  function catchSaucer(b, i) {
+    var s = SAUCERS[i];
     b.hold = 1.1;
+    b.saucer = i;
     b.vx = b.vy = 0;
     g.jackpots++;
-    points(jackpotPoints(up("saucer")), SAUCER.x + 40, SAUCER.y - 10, true, "saucer");
+    points(jackpotPoints(up("saucer")), s.x + (s.x < MID ? 40 : -40), s.y - 10, true, "saucer");
     flash("Jackpot!");
+    // Crystal Caves: both saucers within 10 s is a twin jackpot.
+    g.caught[i] = g.time;
+    if (M.twist === "twin" && g.caught.every(function (t) { return g.time - t < 10; })) {
+      g.caught = g.caught.map(function () { return -99; });
+      points(jackpotPoints(up("saucer")) * 5, MID, 200, true, "twin");
+      flash("TWIN JACKPOT!", 2);
+    }
     var more = up("multi"), live = g.balls.length + g.queue;
     if (more && live < 1 + more) { g.queue += 1 + more - live; flash("Multiball!", 2); }
   }
@@ -409,7 +493,7 @@
     }
     if (b.hold > 0) {
       b.hold -= dt;
-      b.x = SAUCER.x; b.y = SAUCER.y;
+      b.x = SAUCERS[b.saucer].x; b.y = SAUCERS[b.saucer].y;
       if (b.hold <= 0) { b.vx = 40 + Math.random() * 60; b.vy = 380 + Math.random() * 80; b.cool = 1.5; }   // down past the left bumper, to the flippers
       return;
     }
@@ -421,8 +505,10 @@
     b.vy += GRAVITY * dt;
     var pl = pullRadius(up("pull"));
     if (pl && b.cool <= 0) {
-      var sx = SAUCER.x - b.x, sy = SAUCER.y - b.y, sd = Math.hypot(sx, sy);
-      if (sd < pl && sd > 1) { var pa = 2600 * (1 - sd / pl) * dt / sd; b.vx += sx * pa; b.vy += sy * pa; }
+      SAUCERS.forEach(function (s) {
+        var sx = s.x - b.x, sy = s.y - b.y, sd = Math.hypot(sx, sy);
+        if (sd < pl && sd > 1) { var pa = 2600 * (1 - sd / pl) * dt / sd; b.vx += sx * pa; b.vy += sy * pa; }
+      });
     }
     var sp = Math.hypot(b.vx, b.vy);
     if (sp > MAX_SPEED) { b.vx *= MAX_SPEED / sp; b.vy *= MAX_SPEED / sp; }
@@ -437,7 +523,12 @@
       var hit = capsule(b, w.ax, w.ay, w.bx, w.by, w.r, w.sling !== undefined ? 0.5 : 0.4);
       if (hit < 0) continue;
       if (w.sling !== undefined && hit > 60 && nx * w.kx + ny * w.ky > 0.5) {
-        b.vx += w.kx * 420; b.vy += w.ky * 420;
+        // Kicks back to back (a ball ping-ponging between the slingshots)
+        // fade, so the ball always falls out of it in the end.
+        b.slingRun = g.time - (b.lastSling || -9) < 0.8 ? (b.slingRun || 0) + 1 : 0;
+        b.lastSling = g.time;
+        var kick = 420 * Math.pow(0.8, Math.max(0, b.slingRun - 3));
+        b.vx += w.kx * kick; b.vy += w.ky * kick;
         slings[w.sling].flash = 1;
         points(10, undefined, undefined, false, "sling");
       } else if (w.target && hit > 40) dropTarget(w);
@@ -481,7 +572,9 @@
       spin.speed = (b.vy < 0 ? -1 : 1) * Math.min(60, Math.abs(b.vy) / 12);
       points(spinPoints(up("spinner")) * spins, SPINNER.x2 + 24, SPINNER.y, false, "spinner");
     }
-    if (b.cool <= 0 && Math.hypot(b.x - SAUCER.x, b.y - SAUCER.y) < 12 && Math.hypot(b.vx, b.vy) < 1100) catchSaucer(b);
+    for (i = 0; i < SAUCERS.length; i++) {
+      if (b.cool <= 0 && Math.hypot(b.x - SAUCERS[i].x, b.y - SAUCERS[i].y) < 12 && Math.hypot(b.vx, b.vy) < 1100) { catchSaucer(b, i); break; }
+    }
 
     // Back on the plunger (a launch too weak to leave the lane).
     if (b.inLane && b.vy >= 0 && b.y >= plungerTop() - R) { b.ready = true; b.auto = b.extra ? 0.5 : 0; }
@@ -542,7 +635,8 @@
 
     bumpers.forEach(function (b) { b.flash = Math.max(0, b.flash - dt * 4); });
     slings.forEach(function (s) { s.flash = Math.max(0, s.flash - dt * 5); });
-    if (g.laneFlash > 0 && (g.laneFlash -= dt) <= 0) g.lanes = [false, false, false];
+    if (g.laneFlash > 0 && (g.laneFlash -= dt) <= 0) g.lanes = noLanes();
+    if (g.star > 0) g.star -= dt;
     if (g.bankDown > 0 && (g.bankDown -= dt) <= 0) targets.forEach(function (t) { t.up = true; });
     if (g.msgT > 0) g.msgT -= dt;
     if (g.double > 0) g.double -= dt;
@@ -560,7 +654,7 @@
     }
     g.ball++;
     g.pf = 1;
-    g.lanes = [false, false, false];
+    g.lanes = noLanes();
     g.chain = 0;
     if (g.ball > ballsThisGame()) { end(); return; }
     g.balls.push(newBall(false));
@@ -575,18 +669,20 @@
     g.balls = [];
     g.queue = 0;
     releaseAll();
-    var tickets = ticketsFor(g.score) + g.missionTickets + g.bonusTickets, record = g.score > pb.best;
+    var tickets = Math.floor(ticketsFor(g.score) * M.tickets) + g.missionTickets + g.bonusTickets, record = g.score > pb.best;
+    var tableBest = g.score > (pb.bests[M.id] || 0);
     pb.tickets += tickets;
     pb.games++;
     pb.total += g.score;
     pb.stars += g.starsWon;
     pb.missions += g.starsWon;
     if (record) pb.best = g.score;
+    if (tableBest) pb.bests[M.id] = g.score;
     save(true);
     var levels = g.score ? profile.addBallXp(Math.floor(Math.sqrt(g.score) / 4)) : 0;
-    flash(record ? "New record!" : "Game over", 99);
-    g.result = { score: g.score, tickets: tickets, record: record };
-    say((record ? "New record: " : "Game over: ") + full(g.score) + " points, +" + full(tickets) + (tickets === 1 ? " ticket" : " tickets") +
+    flash(record ? "New record!" : tableBest ? "Table best!" : "Game over", 99);
+    g.result = { score: g.score, tickets: tickets, record: record, tableBest: tableBest };
+    say((record ? "New record: " : tableBest ? "Best on " + M.name + ": " : "Game over: ") + full(g.score) + " points, +" + full(tickets) + (tickets === 1 ? " ticket" : " tickets") +
       (g.starsWon ? ", " + g.starsWon + (g.starsWon === 1 ? " mission star" : " mission stars") : "") +
       (g.gems ? ", +" + full(g.gems) + " gems" : "") + (levels ? ". Ball level up!" : "."));
     render();
@@ -624,7 +720,8 @@
     }
     var f = flippers[ctl === "left" ? 0 : 1];
     if (on && !f.held && g.laneFlash <= 0) {   // lane change: the lit lanes move with the flipper
-      g.lanes = ctl === "left" ? g.lanes.slice(1).concat(g.lanes[0]) : [g.lanes[2]].concat(g.lanes.slice(0, 2));
+      var n = g.lanes.length;
+      g.lanes = ctl === "left" ? g.lanes.slice(1).concat(g.lanes[0]) : [g.lanes[n - 1]].concat(g.lanes.slice(0, n - 1));
     }
     flippers.forEach(function (x) { if (x.side === ctl) x.held = on; });   // the Upper flipper goes with the left
   }
@@ -645,7 +742,41 @@
   var staticLayer = null, staticKey = "";
   var ballImg = null, ballKey = "";
 
-  function colour() { return window.SlopeUI.themeColor || "#00ff00"; }
+  function colour() { return M.color || window.SlopeUI.themeColor || "#00ff00"; }
+
+  // A machine's playfield art, faint under everything.
+  function background(x, c) {
+    x.fillStyle = c; x.strokeStyle = c;
+    if (M.bg === "stars") {   // stars, the same every time
+      var seed = 7;
+      var rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (var s = 0; s < 140; s++) {
+        x.globalAlpha = 0.1 + 0.3 * rnd();
+        x.beginPath(); x.arc(rnd() * W, rnd() * H, 0.6 + 1.4 * rnd(), 0, Math.PI * 2); x.fill();
+      }
+      x.globalAlpha = 0.08; x.lineWidth = 1.5;
+      [70, 120, 170].forEach(function (r) { x.beginPath(); x.ellipse(MID, 215, r * 1.3, r * 0.5, -0.3, 0, Math.PI * 2); x.stroke(); });
+    } else if (M.bg === "lava") {   // waves rising from the bottom
+      x.lineWidth = 2;
+      for (var wy = 60; wy < H; wy += 26) {
+        x.globalAlpha = 0.04 + 0.12 * wy / H;
+        x.beginPath();
+        for (var wx = 0; wx <= W; wx += 10) x.lineTo(wx, wy + 6 * Math.sin(wx / 26 + wy / 40));
+        x.stroke();
+      }
+    } else if (M.bg === "grid") {   // an arcade grid
+      x.globalAlpha = 0.1; x.lineWidth = 1;
+      for (var gx = 0; gx <= W; gx += 20) line(x, gx, 0, gx, H);
+      for (var gy = 0; gy <= H; gy += 20) line(x, 0, gy, W, gy);
+    } else if (M.bg === "crystal") {   // a lattice of diamonds
+      x.globalAlpha = 0.1; x.lineWidth = 1;
+      for (var d = -H; d < W + H; d += 34) { line(x, d, 0, d + H * 0.6, H); line(x, d, 0, d - H * 0.6, H); }
+    } else {   // dots
+      x.globalAlpha = 0.09;
+      for (var dy = 12; dy < H; dy += 16) for (var dx = 12; dx < W; dx += 16) { x.beginPath(); x.arc(dx, dy, 1, 0, Math.PI * 2); x.fill(); }
+    }
+    x.globalAlpha = 1;
+  }
 
   function ballImage() {
     var S = window.SlopeSkins;
@@ -675,7 +806,7 @@
 
   // The parts that never move, drawn once (again when the colour or size changes).
   function drawStatic() {
-    var key = colour() + "/" + els.canvas.width + "/" + up("ramp") + up("mystery") + up("upper");
+    var key = M.id + "/" + colour() + "/" + els.canvas.width + "/" + up("ramp") + up("mystery") + up("upper");
     if (key === staticKey) return;
     staticKey = key;
     staticLayer = staticLayer || document.createElement("canvas");
@@ -683,10 +814,7 @@
     var x = staticLayer.getContext("2d"), c = colour();
     x.setTransform(scale, 0, 0, scale, 0, 0);
     x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
-    x.fillStyle = c;
-    x.globalAlpha = 0.09;
-    for (var gy = 12; gy < H; gy += 16) for (var gx = 12; gx < W; gx += 16) { x.beginPath(); x.arc(gx, gy, 1, 0, Math.PI * 2); x.fill(); }
-    x.globalAlpha = 1;
+    background(x, c);
     // Arrows on the playfield that point at the lanes and the saucer.
     x.strokeStyle = c; x.lineWidth = 2; x.globalAlpha = 0.35;
     [[MID, 328, 0], [104, 330, -0.5], [272, 330, 0.5]].filter(function (a) { return !(up("ramp") && a[0] === 272); }).forEach(function (a) {
@@ -696,7 +824,7 @@
     });
     x.globalAlpha = 1;
     x.font = "16px " + fontFamily; x.textAlign = "center"; x.fillStyle = c; x.globalAlpha = 0.45;
-    x.fillText("NEON", MID, 470); x.fillText("PINBALL", MID, 490);
+    x.fillText(M.words[0], MID, 470); x.fillText(M.words[1], MID, 490);
     x.globalAlpha = 1;
     // Walls.
     x.shadowColor = c; x.shadowBlur = 8; x.strokeStyle = c; x.lineCap = "round"; x.lineJoin = "round";
@@ -714,9 +842,9 @@
     x.lineWidth = 8; POSTS.forEach(function (px) { line(x, px, 72, px, 104); });
     x.lineWidth = 3;
     slings.forEach(function (s) { poly(x, s.pts, true); x.fillStyle = "#000"; x.fill(); x.stroke(); });
-    // The saucer, in gold.
+    // The saucers, in gold.
     x.shadowColor = GOLD; x.strokeStyle = GOLD; x.lineWidth = 3;
-    x.fillStyle = "#000"; x.beginPath(); x.arc(SAUCER.x, SAUCER.y, 14, 0, Math.PI * 2); x.fill(); x.stroke();
+    SAUCERS.forEach(function (s) { x.fillStyle = "#000"; x.beginPath(); x.arc(s.x, s.y, 14, 0, Math.PI * 2); x.fill(); x.stroke(); });
     x.shadowBlur = 0;
     // Expansion: the Mystery orb's socket.
     if (up("mystery")) {
@@ -776,7 +904,7 @@
       x.globalAlpha = s.flash * 0.8; poly(x, s.pts, true); x.fillStyle = c; x.fill(); x.globalAlpha = 1;
     });
     // Bumpers.
-    var bc = g && g.frenzy > 0 ? GOLD : c;   // Neon Frenzy: gold bumpers
+    var bc = g && (g.frenzy > 0 || g.star > 0) ? GOLD : c;   // Neon Frenzy and Star power: gold bumpers
     bumpers.forEach(function (b) {
       var c = bc;
       x.fillStyle = b.flash ? c : "#000";
@@ -826,9 +954,12 @@
       x.globalAlpha = 1; x.strokeStyle = "#ff5bd8"; x.lineWidth = 2; x.stroke();
       x.font = "13px " + fontFamily; x.textAlign = "center"; x.fillStyle = lit ? "#000" : "#ff5bd8"; x.fillText("?", ORB.x, ORB.y + 5);
     }
-    // The saucer glows when it holds a ball.
-    var holding = g && g.balls.some(function (b) { return b.hold > 0; });
-    if (holding) { x.fillStyle = GOLD; x.globalAlpha = 0.5 + 0.5 * Math.sin(t * 20); x.beginPath(); x.arc(SAUCER.x, SAUCER.y, 12, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1; }
+    // A saucer glows when it holds a ball.
+    (g ? g.balls : []).forEach(function (b) {
+      if (b.hold <= 0) return;
+      var s = SAUCERS[b.saucer];
+      x.fillStyle = GOLD; x.globalAlpha = 0.5 + 0.5 * Math.sin(t * 20); x.beginPath(); x.arc(s.x, s.y, 12, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    });
     // Flippers.
     flippers.forEach(function (f) {
       if (!flipperOn(f)) return;
@@ -870,7 +1001,7 @@
       x.beginPath(); x.arc(b.x - R * 0.35, b.y - R * 0.4, R * 0.28, 0, Math.PI * 2); x.fill();
     });
 
-    if (!g) return overlay(x, ["Neon Pinball", "Press Space or tap to play"]);
+    if (!g) return overlay(x, [M.name, "Press Space or tap to play"]);
     // Points floating up.
     x.textAlign = "center";
     g.texts = g.texts.filter(function (ft) {
@@ -884,7 +1015,7 @@
     });
     x.globalAlpha = 1;
     if (g.over) {
-      return overlay(x, [g.result.record ? "New record!" : "Game over", full(g.result.score) + " points",
+      return overlay(x, [g.result.record ? "New record!" : g.result.tableBest ? "Table best!" : "Game over", full(g.result.score) + " points",
         "+" + full(g.result.tickets) + (g.result.tickets === 1 ? " ticket" : " tickets"), "Space or tap: play again"]);
     }
     if (g.paused) return overlay(x, ["Paused", "Press a flipper or tap to go on"]);
@@ -893,7 +1024,8 @@
       x.fillText(g.msg, MID, 560); x.globalAlpha = 1;
     }
     // Timed effects along the bottom.
-    var timers = (g.frenzy > 0 ? "FRENZY x3 " + Math.ceil(g.frenzy) + "s  " : "") + (g.double > 0 ? "DOUBLE " + Math.ceil(g.double) + "s" : "");
+    var timers = (g.frenzy > 0 ? "FRENZY x3 " + Math.ceil(g.frenzy) + "s  " : "") + (g.star > 0 ? "STAR x5 " + Math.ceil(g.star) + "s  " : "") +
+      (g.double > 0 ? "DOUBLE " + Math.ceil(g.double) + "s" : "");
     if (timers) { x.font = "13px " + fontFamily; x.fillStyle = GOLD; x.fillText(timers, MID, 596); }
     var waiting = g.balls.some(function (b) { return b.ready && !b.extra; });
     if (waiting && !pulling) { x.font = "13px " + fontFamily; x.fillStyle = c; x.fillText("Hold Space to launch", MID, 700); }
@@ -977,6 +1109,14 @@
             '<p class="slope-shop-status slope-pinball-status" role="status"></p>' +
           "</div>" +
         "</div>" +
+        '<h3 class="slope-shop-section">Machines</h3>' +
+        '<ul class="slope-merge-upgrades slope-pinball-machines">' +
+          MACHINES.map(function (m) {
+            return '<li data-machine="' + m.id + '" style="--slope-pinball-machine: ' + (m.color || "var(--slope-color)") + '">' +
+              '<div><p class="slope-merge-upgrade-name"></p><p class="slope-merge-upgrade-effect"></p></div>' +
+              '<button type="button" class="slope-btn slope-merge-buy"></button></li>';
+          }).join("") +
+        "</ul>" +
         GROUPS.map(function (gr) {
           return '<h3 class="slope-shop-section">' + gr[1] + "</h3>" +
             '<ul class="slope-merge-upgrades slope-pinball-ups">' +
@@ -1005,8 +1145,13 @@
       ups: UPS.map(function (u) {
         var li = screen.querySelector('[data-up="' + u.key + '"]');
         return { item: u, name: li.querySelector(".slope-merge-upgrade-name"), effect: li.querySelector(".slope-merge-upgrade-effect"), buy: li.querySelector("button") };
+      }),
+      machines: MACHINES.map(function (m) {
+        var li = screen.querySelector('[data-machine="' + m.id + '"]');
+        return { item: m, li: li, name: li.querySelector(".slope-merge-upgrade-name"), effect: li.querySelector(".slope-merge-upgrade-effect"), buy: li.querySelector("button") };
       })
     };
+    els.machines.forEach(function (r) { r.buy.addEventListener("click", function () { pickMachine(r.item); }); });
     var family = getComputedStyle(screen).getPropertyValue("--slope-display");
     if (family) fontFamily = family.trim();
 
@@ -1081,6 +1226,22 @@
     render();
   }
 
+  // Plays on another machine (bought first if it has to be). Not while a game runs.
+  function pickMachine(m) {
+    if ((g && !g.over) || m.id === M.id) return;
+    if (!owns(m)) {
+      if (pb.tickets < m.price) return;
+      pb.tickets -= m.price;
+      pb.owned.push(m.id);
+    }
+    pb.table = m.id;
+    save(true);
+    buildTable(m.id);
+    g = null;
+    say(m.name + " is on: " + m.text);
+    render();
+  }
+
   function byKey(k) { for (var i = 0; i < UPS.length; i++) if (UPS[i].key === k) return UPS[i]; return UPS[0]; }
   var shownText = {};
   function setText(el, key, text) { if (shownText[key] !== text) { shownText[key] = text; el.textContent = text; } }
@@ -1093,7 +1254,8 @@
     setText(els.info, "info", playing
       ? "Ball " + Math.min(g.ball, ballsThisGame()) + " of " + ballsThisGame() + "  \u00b7  playfield x" + g.pf +
         (g.chain > 1 && up("combo") ? "  \u00b7  combo " + g.chain : "") + (g.balls.length > 1 ? "  \u00b7  " + g.balls.length + " balls" : "")
-      : pb.games ? "Best " + abbr(pb.best) + "  \u00b7  " + full(pb.games) + (pb.games === 1 ? " game" : " games") : "No games yet");
+      : M.name + (pb.bests[M.id] ? " best " + abbr(pb.bests[M.id]) : "") +
+        (pb.games ? "  \u00b7  record " + abbr(pb.best) + "  \u00b7  " + full(pb.games) + (pb.games === 1 ? " game" : " games") : "  \u00b7  no games yet"));
     setText(els.missionsTitle, "mtitle", "Missions  \u00b7  " + full(pb.stars + (playing ? g.starsWon : 0)) + (pb.stars + (playing ? g.starsWon : 0) === 1 ? " star" : " stars") +
       " (points x" + (1 + 0.02 * Math.min(250, pb.stars)).toFixed(2) + ")");
     var mhtml = g && g.missions.length ? g.missions.map(function (ms) {
@@ -1117,6 +1279,17 @@
     els.main.textContent = "Main game: gems x" + b.gems.toFixed(2) + "  \u00b7  XP x" + b.xp.toFixed(2) + "  \u00b7  ball XP x" + b.ballXp.toFixed(2) +
       (pb.best ? "  (record x" + recordBoost().toFixed(2) + ")" : "");
     els.play.textContent = (g && g.over ? "Play again" : "Play") + " (" + ballsAGame() + " balls)";
+    var playing = g && !g.over;
+    els.machines.forEach(function (r) {
+      var m = r.item, mine = owns(m), on = m.id === M.id, best = pb.bests[m.id] || 0;
+      r.li.classList.toggle("is-current", on);
+      r.name.textContent = m.name;
+      r.effect.textContent = m.text + (m.tickets > 1 ? " Tickets +" + Math.round((m.tickets - 1) * 100) + "%." : "") + (best ? " Best " + abbr(best) + "." : "");
+      r.buy.innerHTML = on ? "Playing" : mine ? "Play" : dots(TICKET, 2) + "<span>" + abbr(m.price) + "</span>";
+      r.buy.disabled = on || playing || (!mine && pb.tickets < m.price);
+      r.buy.setAttribute("aria-label", on ? m.name + ", on the table" : playing ? m.name + ": finish the game first" :
+        mine ? "Play on " + m.name : "Buy " + m.name + " for " + full(m.price) + " tickets");
+    });
     els.ups.forEach(function (r) {
       var u = r.item, l = up(u.key), maxed = l >= u.max, price = upPrice(u, l);
       r.name.textContent = u.name + (l ? " " + l : "");
@@ -1163,11 +1336,13 @@
     state: function () {
       return {
         tickets: pb.tickets, best: pb.best, games: pb.games, total: pb.total, up: Object.assign({}, pb.up),
+        table: M.id, owned: MACHINES.filter(owns).map(function (m) { return m.id; }), bests: Object.assign({}, pb.bests),
+        machines: MACHINES.map(function (m) { return { id: m.id, name: m.name, price: m.price, bumpers: m.bumpers.length, lanes: m.posts.length - 1, saucers: m.saucers.length }; }),
         game: g ? { score: g.score, ball: g.ball, balls: g.balls.map(function (b) { return { x: b.x, y: b.y, vx: b.vx, vy: b.vy, ready: b.ready, hold: b.hold, ramp: b.ramp }; }),
           pf: g.pf, lanes: g.lanes.slice(), over: g.over, paused: g.paused, jackpots: g.jackpots, gems: g.gems, time: g.time,
           nudges: g.nudges, escapes: g.escapes, hits: Object.assign({}, g.hits), ramps: g.ramps, mysteries: g.mysteries, mysteryLit: g.mysteryLit,
           missions: g.missions.map(function (ms) { return { id: ms.m.id, n: missionCount(ms.m.id), goal: ms.m.goal, done: ms.done }; }), starsWon: g.starsWon,
-          frenzy: g.frenzy, frenzyDone: g.frenzyDone, double: g.double, extraBalls: g.extraBalls, missionTickets: g.missionTickets, bonusTickets: g.bonusTickets } : null,
+          frenzy: g.frenzy, frenzyDone: g.frenzyDone, table: g.table, star: g.star, erupt: g.erupt, double: g.double, extraBalls: g.extraBalls, missionTickets: g.missionTickets, bonusTickets: g.bonusTickets } : null,
         stars: pb.stars, missions: pb.missions,
         flippers: flippers.filter(flipperOn).map(function (f) { return { a: f.a, held: f.held, side: f.side }; }),
         targets: targets.map(function (t) { return t.up; })
@@ -1177,6 +1352,7 @@
     // table run without drawing (seconds of play, with an optional bot
     // that sets the flippers each step: bot(state) -> { left, right }).
     give: function (n) { pb.tickets += n; save(true); render(); },
+    machine: function (id) { pickMachine(machine(id)); return M.id; },
     start: start,
     press: press,
     end: end,

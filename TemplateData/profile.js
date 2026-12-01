@@ -118,9 +118,14 @@
     s = s && typeof s === "object" ? s : {};
     var up = {};
     if (s.up && typeof s.up === "object") Object.keys(s.up).forEach(function (k) { if (/^[a-z]{1,16}$/.test(k)) { var v = int(s.up[k], 1e4); if (v) up[k] = v; } });
+    // Machines: the one on the table, those bought, and the best score on each.
+    var id = /^[a-z]{1,16}$/, owned = [], bests = {};
+    if (Array.isArray(s.owned)) s.owned.forEach(function (k) { if (typeof k === "string" && id.test(k) && owned.indexOf(k) < 0 && owned.length < 32) owned.push(k); });
+    if (s.bests && typeof s.bests === "object") Object.keys(s.bests).forEach(function (k) { if (id.test(k)) { var v = int(s.bests[k], 1e15); if (v) bests[k] = v; } });
     // stars: missions completed (each is +2% points on the table); missions: the same, all time
     return { tickets: int(s.tickets, 1e15), best: int(s.best, 1e15), games: int(s.games, 1e9), total: int(s.total, 1e18), up: up,
-      stars: int(s.stars, 1e6), missions: int(s.missions, 1e9) };
+      stars: int(s.stars, 1e6), missions: int(s.missions, 1e9),
+      table: typeof s.table === "string" && id.test(s.table) ? s.table : "classic", owned: owned, bests: bests };
   }
 
   // The Core Clicker (clicker.js): energy, this run's total, all-time energy,
